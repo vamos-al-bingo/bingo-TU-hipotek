@@ -244,12 +244,12 @@ function callBingo(){const c=MY[pcode];if(!c||!c.g)return toast('Abre primero tu
   rPlay()}
 
 /* ===== Navegación ===== */
-let mode='mod',tab='s',pcode=null,auto=null;
+let mode='mod',tab='s',pcode=null,auto=null,locked=/^#(card|pack)=/.test(location.hash);if(locked)mode='play';
 const TABS={b:'Balota',v:'Tablero y Verificador',s:'Sorteo',c:'Cartones',a:'Asignación',w:'Ganadores',x:'Ajustes'};
-function nav(){$('#logo').src=S.logo||LOGO;
+function nav(){$('#logo').src=S.logo||LOGO;if(locked){mode='play';$('#nav').innerHTML=badge();return}
   $('#nav').innerHTML=(mode=='mod'?Object.keys(TABS).map(k=>`<button class="${k==tab?'act':''}" data-tab="${k}">${TABS[k]}</button>`).join(''):'')+badge()+(mode=='mod'?'<button data-act="snd" title="Activar o probar el sonido de aplausos">🔊 Sonido</button>':'')+
   `<button class="${mode=='play'?'pri':''}" data-mode="${mode=='mod'?'play':'mod'}">${mode=='mod'?'Vista jugador':'Vista moderador'}</button>`}
-function render(){nav();rBar();stopAuto();clearInterval(pt);if(mode=='play'){rPlay();return poll()}({s:rSorteo,b:rBalota,v:rTablero,c:rCards,a:rAssign,w:rWin,x:rSet})[tab]()}
+function render(){if(locked)mode='play';nav();rBar();stopAuto();clearInterval(pt);if(mode=='play'){rPlay();return poll()}({s:rSorteo,b:rBalota,v:rTablero,c:rCards,a:rAssign,w:rWin,x:rSet})[tab]()}
 
 /* ===== VISTA SOLO BALOTA (compartir pantalla): sin panel lateral ni tablero ===== */
 function rBalota(){
@@ -259,7 +259,7 @@ function rBalota(){
   <div id="cnt" class="t" style="font-size:30px;margin:10px 0"></div>
   <div class="row" id="hist"></div>
   <div class="row"><button class="pri big" data-act="draw">Sacar siguiente balota</button><button class="big" data-act="auto" id="autob">Auto (10 s)</button></div>
-  <p style="opacity:.6;font-size:13px">TU hipotek</p></div>`;
+  <p style="opacity:.6;font-size:13px">Vista para compartir pantalla · solo se muestra la balota, el contador y el historial · Haz clic una vez en esta ventana para activar el sonido de los aplausos</p></div>`;
   rDraw()}
 
 /* ===== VISTA TABLERO Y VERIFICADOR (sección independiente, a la derecha de Balota) ===== */
@@ -313,7 +313,8 @@ function rCards(){
 const tsv=()=>['N° Cartón\tCódigo\tCategoría\tEnlace directo\tParticipante asignado'].concat(S.cards.map(c=>[c.n,c.code,c.cat+'-',link(c),part(c.code)].join('\t'))).join('\n');
 
 /* ===== MODERADOR · Asignación por participante ===== */
-const msg=(n,cs)=>`Hola ${n}! 🎉 Estos son tus cartones para el Bingo TU hipotek:\n\n`+cs.map(c=>`• ${c.code}: ${link(c)}`).join('\n')+`\n\nÁbrelos desde el celular o el computador y marca tus números cuando salgan. ¡Mucha suerte!`;
+const pkgLink=cs=>baseURL()+'#pack='+cs.map(c=>c.code+'.'+c.g.join('-')+'.'+signCard(c.code,c.g.join('-'))).join('~')+(S.fb?'&e='+S.ev+'&db='+encodeURIComponent(S.fb):'');
+const msg=(n,cs)=>`Hola ${n}! 🎉 Este es tu enlace personal para el Bingo TU hipotek (${cs.length>1?'tus '+cs.length+' cartones: ':'cartón '}${cs.map(c=>c.code).join(', ')}):\n\n${cs.length>1?pkgLink(cs):link(cs[0])}\n\nÁbrelo desde el celular o el computador y marca tus números cuando salgan. Es solo para ti: no lo compartas. ¡Mucha suerte!`;
 function rAssign(){
   $('#app').innerHTML=`<div class="grid"><div class="box"><h2>Asignar cartones</h2>
   <label>Participante <input id="an" style="width:100%"></label>
@@ -339,17 +340,25 @@ function rSet(){
   <p id="fbm">${S.fb?'Conectado a '+S.fb:'Modo autónomo (sin Firebase)'}</p></div>`}
 
 /* ===== JUGADOR · cartón interactivo ===== */
-function addFromHash(h){const p=new URLSearchParams(h.replace(/^#/,'')),code=p.get('card'),rawN=p.get('n')||'',n=rawN.split('-').map(Number);
-  if(!code||n.length!=25||n.some(x=>!(x>=1&&x<=75)))return false;
-  // Integridad: el chk debe coincidir exactamente con code+n; si no, el enlace fue alterado y se rechaza.
-  if(!p.get('chk')||p.get('chk')!==signCard(code,rawN)){toast('⛔ Enlace inválido o alterado: no se cargó el cartón');return false}
-  const e=p.get('e'),db=p.get('db');LIVE=e&&db?{e,db}:null;L=null;MY[code]={code,cat:code.slice(0,3),g:n};pcode=code;save();return true}
+// AISLAMIENTO: un enlace (#card=... o #pack=...) REEMPLAZA por completo los cartones guardados; nunca se acumulan cartones de otros participantes.
+const okCard=(code,rawN,chk)=>{code=String(code||'').toUpperCase();rawN=String(rawN||'');const n=rawN.split('-').map(Number);
+  if(!/^(COM|GES)-\d{2,3}$/.test(code)||n.length!=25||n.some(x=>!(x>=1&&x<=75)))return null;
+  if(!chk||chk!==signCard(code,rawN))return null;   // el chk debe coincidir con code+n; si no, el enlace fue alterado
+  return{code,cat:code.slice(0,3),g:n}};
+function addFromHash(h){const p=new URLSearchParams(h.replace(/^#/,'')),items=[],bad=()=>{toast('⛔ Enlace inválido o alterado: no se cargó el cartón');return false};
+  if(p.get('pack')){for(const s of p.get('pack').split('~')){const x=s.split('.'),c=okCard(x[0],x[1],x[2]);if(!c)return bad();if(!items.some(i=>i.code==c.code))items.push(c)}}
+  else if(p.get('card')){const c=okCard(p.get('card'),p.get('n'),p.get('chk'));if(!c)return bad();items.push(c)}
+  else return false;
+  if(!items.length)return false;
+  const e=p.get('e'),db=p.get('db');LIVE=e&&db?{e,db}:null;L=null;
+  const old=MK;MY={};MK={};items.forEach(c=>{MY[c.code]=c;if(old[c.code])MK[c.code]=old[c.code]});   // se descartan cartones y marcas de otros códigos
+  pcode=items[0].code;save();return true}
 const liveHTML=()=>L?`<div style="text-align:center"><div class="t" style="color:var(--g);font-size:20px">Ronda ${L.round} · ${PN[L.pat]}</div><div class="row"><div class="ball" style="width:110px;height:110px;font-size:60px;margin:0">${BL(L.drawn.at(-1))}</div>${L.drawn.slice(-6,-1).reverse().map(n=>`<span class="h">${TX(n)}</span>`).join('')}</div></div>`:'<p style="text-align:center">Conectando con el sorteo en vivo…</p>';
 function rPlay(){
   const codes=Object.keys(MY);if(!pcode||!MY[pcode])pcode=codes[0];
   const c=MY[pcode]||{},man=new Set(MK[pcode]||[]),mk=i=>man.has(i),bl=L&&L.blocked[pcode],lk=Date.now()<bingoLock;   // solo marcado manual
   $('#app').innerHTML=`<div class="box play" style="max-width:520px;margin:auto"><h2 style="text-align:center">Bingo TU hipotek</h2>
-  <div class="row">${codes.map(k=>`<button class="${k==pcode?'pri':''}" data-pc="${k}">${k}</button>`).join('')}</div>
+  ${codes.length>1?'<div class="row">'+codes.map(k=>`<button class="${k==pcode?'pri':''}" data-pc="${k}">${k}</button>`).join('')+'</div>':''}
   ${LIVE?liveHTML():''}${bl?'<p class="bad" style="text-align:center">⛔ Este cartón ya ganó y queda bloqueado en las siguientes rondas</p>':''}
   ${c.g?cardHTML(c,mk):'<p style="text-align:center">Abre el enlace de tu cartón que te envió el organizador.</p>'}
   ${c.g?`<div class="row" style="margin-top:14px"><button class="pri bingo" data-act="bingo"${bl||lk?' disabled':''}>Bingo</button></div>
@@ -357,6 +366,7 @@ function rPlay(){
 
 /* ===== Eventos ===== */
 document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.card');if(!t)return;const d=t.dataset;
+  if(locked&&!(d.pc!==undefined||(t.classList.contains('cell')&&mode=='play')||d.act=='bingo'||d.act=='closebm'))return;   // jugador: solo marcar, cambiar de cartón propio y cantar Bingo
   if(d.tab){tab=d.tab;return render()}
   if(d.mode){mode=d.mode;return render()}
   if(d.p){S.pat=d.p;save();return rDraw()}
@@ -365,8 +375,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.ca
     S.winners.push({code:c.code,pat:S.pat,round:S.round});S.blocked[c.code]=true;save();rDraw();return toast(c.code+' registrado como GANADOR')}
   if(d.cp)return copy(link(find(d.cp)));
   if(d.op)return window.open(link(find(d.op)),'_blank');
-  if(d.pm){return copy(msg(d.pm,S.assign[d.pm].map(find)))}
-  if(d.pv){S.assign[d.pv].map(find).forEach(c=>{MY[c.code]={code:c.code,cat:c.cat,g:c.g}});pcode=S.assign[d.pv][0];LIVE=S.fb?{db:S.fb,e:S.ev}:null;L=null;save();mode='play';return render()}
+  if(d.pm){return copy(msg(d.pm,S.assign[d.pm].map(find).filter(Boolean)))}
+  if(d.pv){MY={};S.assign[d.pv].map(find).filter(Boolean).forEach(c=>{MY[c.code]={code:c.code,cat:c.cat,g:c.g}});pcode=Object.keys(MY)[0];LIVE=S.fb?{db:S.fb,e:S.ev}:null;L=null;save();mode='play';return render()}
   if(d.pd){delete S.assign[d.pd];save();return rAssign()}
   if(d.ub){S.blocked[d.ub]=!S.blocked[d.ub];save();return rWin()}
   if(d.dw){S.winners.splice(+d.dw,1);save();return rWin()}
@@ -392,7 +402,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.ca
    case't10':for(let i=0;i<10;i++)pick();save();rDraw();break;
    case'tsim':{for(let k=0;k<75;k++){const d=new Set(S.drawn),w=S.cards.find(c=>!S.blocked[c.code]&&wins(S.pat,i=>d.has(c.g[i])));
       if(w){$('#vin').value=w.code;break}if(!pick())break}save();rDraw();break}
-   case'tplay':{const c=find($('#vin').value)||S.cards[0];MY[c.code]={code:c.code,cat:c.cat,g:c.g};pcode=c.code;save();window.open(link(c),'_blank');break}
+   case'tplay':{const c=find($('#vin').value)||S.cards[0];window.open(link(c),'_blank');break}
    case'bingo':callBingo();break;
    case'closebm':{const m=$('#bm');if(m)m.style.display='none';break}
    case'snd':if(audioCtx()){applause(2.2);toast('🔊 Sonido activado')}else toast('Este navegador no permite audio');break;
@@ -403,10 +413,11 @@ document.addEventListener('input',e=>{const t=e.target;
   if(t.id=='base'){S.base=t.value.trim();save()}
   if(t.dataset.goal){S.goals[t.dataset.goal]=Math.max(0,+t.value||0);save()}});
 document.addEventListener('change',e=>{if(e.target.id=='lg'){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S.logo=r.result;save();nav();toast('Logo actualizado')};r.readAsDataURL(f)}});
-window.addEventListener('hashchange',()=>{if(/^#balota\b/.test(location.hash)){mode='mod';tab='b';render();return}if(addFromHash(location.hash)){mode='play';render()}});
+window.addEventListener('hashchange',()=>{if(locked){if(/^#(card|pack)=/.test(location.hash)&&addFromHash(location.hash))render();return}
+  if(/^#balota\b/.test(location.hash)){mode='mod';tab='b';render();return}if(addFromHash(location.hash)){locked=true;mode='play';render()}});
 
 /* ===== Inicio: si abren un enlace #card=... van directo a su cartón; #balota abre la vista de balota ===== */
-if(/^#balota\b/.test(location.hash)){tab='b'}
-else if(addFromHash(location.hash))mode='play';
-render();startModPoll();
+if(locked){if(!addFromHash(location.hash)){MY={};MK={};LIVE=null;L=null}}   // enlace inválido: jamás se cae a la vista moderador ni se muestran cartones residuales
+else if(/^#balota\b/.test(location.hash)){tab='b'}
+render();if(!locked)startModPoll();
 </script></body></html>

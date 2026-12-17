@@ -271,9 +271,8 @@ let mode='mod',tab='s',pcode=null,auto=null,menuOpen=false,IMP=null,locked=/^#(c
 const TABS={b:'Balota',v:'Tablero y Verificador',s:'Sorteo',c:'Cartones',a:'Asignación',w:'Ganadores',x:'Ajustes'};
 function nav(){$('#logo').src=S.logo||LOGO;if(locked){mode='play';$('#nav').innerHTML=badge();return}
   const MENU=['v','s','c','a','w','x'];   // todo menos Balota, que queda como acceso directo
-  const dd=`<div class="dd"><button class="${tab!='b'?'act':''}" data-act="menu" aria-haspopup="true" aria-expanded="${menuOpen}">${tab!='b'?esc(TABS[tab]):'Secciones'} ▾</button>${menuOpen?'<div class="pn" role="menu">'+MENU.map(k=>`<button role="menuitem" class="${k==tab?'act':''}" data-tab="${k}">${TABS[k]}</button>`).join('')+'</div>':''}</div>`;
-  $('#nav').innerHTML=(mode=='mod'?`<button class="${tab=='b'?'act':''}" data-tab="b">Balota</button>`+dd:'')+badge()+(mode=='mod'?`<button data-act="snd" title="Activar o desactivar el sonido de aplausos">${SOUND?'🔊':'🔇'} Sonido</button>`:'')+
-  `<button class="${mode=='play'?'pri':''}" data-mode="${mode=='mod'?'play':'mod'}">${mode=='mod'?'Vista jugador':'Vista moderador'}</button>`;
+  const dd=`<div class="dd"><button class="${tab!='b'?'act':''}" data-act="menu" aria-haspopup="true" aria-expanded="${menuOpen}">${tab!='b'?esc(TABS[tab]):'Menú'} ▾</button>${menuOpen?'<div class="pn" role="menu">'+MENU.map(k=>`<button role="menuitem" class="${k==tab?'act':''}" data-tab="${k}">${TABS[k]}</button>`).join('')+`<div style="border-top:1px solid #444;margin:2px 0"></div><button role="menuitem" data-act="snd">${SOUND?'🔊 Sonido: activado':'🔇 Sonido: desactivado'}</button><button role="menuitem" data-mode="play">Vista jugador</button></div>`:''}</div>`;
+  $('#nav').innerHTML=(mode=='mod'?`<button class="${tab=='b'?'act':''}" data-tab="b">Balota</button>`+dd+badge():badge()+`<button class="pri" data-mode="mod">Vista moderador</button>`);
   if(menuOpen&&mode=='mod'){const b=$('#nav .dd>button'),pn=$('#nav .pn');if(b&&pn){const r=b.getBoundingClientRect();pn.style.top=(r.bottom+6)+'px';pn.style.left=Math.max(8,Math.min(r.left,innerWidth-pn.offsetWidth-8))+'px'}}}
 function render(){if(locked)mode='play';nav();rBar();stopAuto();clearInterval(pt);if(mode=='play'){rPlay();return poll()}({s:rSorteo,b:rBalota,v:rTablero,c:rCards,a:rAssign,w:rWin,x:rSet})[tab]()}
 
@@ -285,7 +284,7 @@ function rBalota(){
   <div id="cnt" class="t" style="font-size:30px;margin:10px 0"></div>
   <div class="row" id="hist"></div>
   <div class="row"><button class="pri big" data-act="draw">Sacar siguiente balota</button><button class="big" data-act="auto" id="autob">Auto (10 s)</button></div>
-  <p style="opacity:.6;font-size:13px">Vista para compartir pantalla · solo se muestra la balota, el contador y el historial · Haz clic una vez en esta ventana para activar el sonido de los aplausos</p></div>`;
+  <p style="opacity:.6;font-size:13px">TU hipotek</p></div>`;
   rDraw()}
 
 /* ===== VISTA TABLERO Y VERIFICADOR (sección independiente, a la derecha de Balota) ===== */
@@ -514,7 +513,7 @@ document.addEventListener('click',e=>{if(menuOpen&&!(e.target.closest&&e.target.
    case'tplay':{const c=find($('#vin').value)||S.cards[0];window.open(link(c),'_blank');break}
    case'bingo':callBingo();break;
    case'closebm':{const m=$('#bm');if(m)m.style.display='none';break}
-   case'snd':SOUND=!SOUND;try{localStorage.setItem('tuh_snd_v1',SOUND?'1':'0')}catch(x){}nav();
+   case'snd':SOUND=!SOUND;try{localStorage.setItem('tuh_snd_v1',SOUND?'1':'0')}catch(x){}menuOpen=false;nav();
      if(SOUND){audioCtx();_lastClap=0;aplausos();setTimeout(stopCheer,2500);toast('🔊 Sonido activado')}else{stopCheer();toast('🔇 Sonido desactivado')}break;
    case'clearbn':hideCalls(CALLS.map(c=>c.id));break;
   }});

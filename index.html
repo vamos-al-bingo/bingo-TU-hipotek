@@ -44,6 +44,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:6px;borde
 .tag{padding:2px 8px;border-radius:6px;font-weight:700;font-size:13px}.tag.COM{background:#fff;color:#000;border:2px solid var(--g)}.tag.GES{background:#000;color:var(--g);border:2px solid var(--g)}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--g);color:#000;padding:10px 18px;border-radius:10px;font-weight:700;display:none;z-index:9}
 label{display:block;margin:6px 0;font-size:14px}
+.dd{position:relative;display:inline-block}
+.pn{position:fixed;z-index:9995;background:var(--k);border:2px solid var(--g);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:230px;max-width:calc(100vw - 16px);box-shadow:0 10px 34px #000c}
+.pn button{text-align:left;width:100%;font-size:15px;padding:10px 14px}
+.upl{margin-top:12px;padding-top:12px;border-top:1px solid #333}
 /* Banner de BINGO (moderador / Balota) */
 #bbar{display:none;max-width:1500px;margin:0 auto;padding:10px 20px 0}
 .bn{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;background:linear-gradient(100deg,#b98a12,var(--g) 40%,#ffe9a0 60%,var(--g));color:#000;border:3px solid #fff;border-radius:14px;padding:12px 18px;margin-bottom:10px;animation:bnp 1.6s ease-in-out infinite}
@@ -146,22 +150,41 @@ const cleanCall=c=>{if(!c||typeof c!='object')return null;const code=String(c.co
   if(!/^(COM|GES)-\d{2,3}$/.test(code)||!/^[0-9a-z]{6,40}$/i.test(id))return null;
   const r=+c.round;return{id,code,round:r>0?Math.floor(r):null,t:+c.t||Date.now()}};
 
-/* --- Aplausos sintetizados: ruido filtrado en palmadas aleatorias + "murmullo" de público --- */
+/* --- Aplausos: audio real del simulador (Wikimedia) con respaldo sintético por Web Audio API --- */
 function audioCtx(){try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C()}if(AC.state=='suspended')AC.resume();return AC}catch(e){return null}}
 ['pointerdown','keydown','touchstart'].forEach(n=>addEventListener(n,()=>{audioCtx()},{passive:true}));   // el primer toque/clic desbloquea el audio
-function applause(sec){const ac=audioCtx();if(!ac)return;
-  const t0=ac.currentTime+.05,sr=ac.sampleRate,buf=ac.createBuffer(1,sr*2,sr),d=buf.getChannelData(0);
-  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  const at=Math.min(.8,sec*.2),fo=Math.min(2.5,sec*.4),master=ac.createGain();master.connect(ac.destination);
-  master.gain.setValueAtTime(.0001,t0);master.gain.exponentialRampToValueAtTime(.7,t0+at);master.gain.setValueAtTime(.7,t0+sec-fo);master.gain.exponentialRampToValueAtTime(.0001,t0+sec);
-  const bed=ac.createBufferSource(),hp=ac.createBiquadFilter(),lp=ac.createBiquadFilter(),bg=ac.createGain();
-  bed.buffer=buf;bed.loop=true;hp.type='highpass';hp.frequency.value=300;lp.type='lowpass';lp.frequency.value=1700;bg.gain.value=.14;
-  bed.connect(hp);hp.connect(lp);lp.connect(bg);bg.connect(master);bed.start(t0);bed.stop(t0+sec+.1);
-  for(let i=0;i<Math.round(sec*55);i++){
-    const w=t0+Math.random()*sec,du=.03+Math.random()*.07,s=ac.createBufferSource(),bp=ac.createBiquadFilter(),g=ac.createGain(),pe=.18+Math.random()*.5;
-    s.buffer=buf;bp.type='bandpass';bp.frequency.value=900+Math.random()*3200;bp.Q.value=.7+Math.random()*1.2;
-    g.gain.setValueAtTime(.0001,w);g.gain.exponentialRampToValueAtTime(pe,w+.002);g.gain.exponentialRampToValueAtTime(.0001,w+du);
-    s.connect(bp);bp.connect(g);g.connect(master);s.start(w,Math.random()*1.5,du+.02)}}
+const AUDIO_CHEER_URL="https://commons.wikimedia.org/wiki/Special:FilePath/277021_sandermotions_applause-2.wav";
+let SOUND=true;try{SOUND=localStorage.getItem('tuh_snd_v1')!=='0'}catch(e){}   // estado del botón "Sonido"
+let _lastClap=0,_cheerAudio=null,_cheerOK=false;
+const stopCheer=()=>{try{_cheerAudio&&_cheerAudio.pause()}catch(e){}};
+function aplausos(){try{if(!SOUND)return;if(Date.now()-_lastClap<2500)return;_lastClap=Date.now();   // evita disparos duplicados en ráfaga
+ if(!_cheerAudio){_cheerAudio=new Audio(AUDIO_CHEER_URL);_cheerAudio.preload="auto";
+  _cheerAudio.addEventListener("canplaythrough",()=>{_cheerOK=true},true);
+  _cheerAudio.addEventListener("error",()=>{_cheerOK=false},true)}
+ try{_cheerAudio.currentTime=0;const p=_cheerAudio.play();
+  if(p)p.then(()=>{_cheerOK=true}).catch(()=>{if(!_cheerOK)celebrarSint()});
+  return}catch(e){if(!_cheerOK){celebrarSint();return}}
+}catch(e){}}
+function celebrarSint(){try{
+ const ctx=audioCtx();if(!ctx)return;
+ const ready=()=>{const t0=ctx.currentTime+0.03;
+  for(let i=0;i<45;i++){const t=t0+Math.random()*2.2,dur=0.025+Math.random()*0.06;
+   const buf=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*dur),ctx.sampleRate);const d=buf.getChannelData(0);
+   for(let j=0;j<d.length;j++)d[j]=(Math.random()*2-1)*Math.pow(1-j/d.length,2);
+   const src=ctx.createBufferSource();src.buffer=buf;const bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=700+Math.random()*1200;bp.Q.value=1.1;
+   const g=ctx.createGain();g.gain.value=0.12+Math.random()*0.2;src.connect(bp);bp.connect(g);g.connect(ctx.destination);src.start(t)}
+  for(let i=0;i<7;i++){const t=t0+0.1+i*0.18+Math.random()*0.15;
+   const o=ctx.createOscillator(),g=ctx.createGain(),f=ctx.createBiquadFilter();
+   o.type="sawtooth";const f0=300+Math.random()*350;
+   o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f0*(1.6+Math.random()*0.8),t+0.28);
+   f.type="bandpass";f.frequency.setValueAtTime(700+Math.random()*400,t);f.frequency.exponentialRampToValueAtTime(1600+Math.random()*600,t+0.3);f.Q.value=4;
+   g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.09+Math.random()*0.06,t+0.06);g.gain.exponentialRampToValueAtTime(0.001,t+0.45);
+   o.connect(f);f.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+0.5)}
+  const o=ctx.createOscillator(),og=ctx.createGain();o.type="triangle";
+  o.frequency.setValueAtTime(784,t0);o.frequency.setValueAtTime(988,t0+0.12);o.frequency.setValueAtTime(1319,t0+0.24);
+  og.gain.setValueAtTime(0.16,t0);og.gain.exponentialRampToValueAtTime(0.001,t0+0.9);
+  o.connect(og);og.connect(ctx.destination);o.start(t0);o.stop(t0+1)};
+ if(ctx.state=="running")ready();else ctx.resume().then(ready).catch(()=>{})}catch(e){}}
 
 /* --- Serpentinas y confeti en canvas (el reloj solo avanza cuando la pantalla se dibuja: siempre se ven ≥ DUR segundos) --- */
 const FX={on:false,t:0,until:0,last:0,em:0,cn:0,ps:[],cv:null,cx:null,w:0,h:0};
@@ -190,7 +213,7 @@ function fxLoop(ts){if(!FX.on)return;
   requestAnimationFrame(fxLoop)}
 function fxStart(sec){if(!FX.cv){const c=document.createElement('canvas');c.id='fx';document.body.appendChild(c);FX.cv=c;FX.cx=c.getContext('2d');fxSize()}
   FX.until=FX.t+sec*1000;FX.cn=0;if(!FX.on){FX.on=true;FX.last=0;requestAnimationFrame(fxLoop)}}   // un nuevo Bingo durante la fiesta la extiende
-const bingoFX=()=>{applause(DUR);fxStart(DUR)};
+const bingoFX=()=>{aplausos();fxStart(DUR)};
 
 /* --- Banner de BINGO en moderador / Balota --- */
 function rBar(){const el=$('#bbar');if(!el)return;
@@ -244,11 +267,14 @@ function callBingo(){const c=MY[pcode];if(!c||!c.g)return toast('Abre primero tu
   rPlay()}
 
 /* ===== Navegación ===== */
-let mode='mod',tab='s',pcode=null,auto=null,locked=/^#(card|pack)=/.test(location.hash);if(locked)mode='play';
+let mode='mod',tab='s',pcode=null,auto=null,menuOpen=false,IMP=null,locked=/^#(card|pack)=/.test(location.hash);if(locked)mode='play';
 const TABS={b:'Balota',v:'Tablero y Verificador',s:'Sorteo',c:'Cartones',a:'Asignación',w:'Ganadores',x:'Ajustes'};
 function nav(){$('#logo').src=S.logo||LOGO;if(locked){mode='play';$('#nav').innerHTML=badge();return}
-  $('#nav').innerHTML=(mode=='mod'?Object.keys(TABS).map(k=>`<button class="${k==tab?'act':''}" data-tab="${k}">${TABS[k]}</button>`).join(''):'')+badge()+(mode=='mod'?'<button data-act="snd" title="Activar o probar el sonido de aplausos">🔊 Sonido</button>':'')+
-  `<button class="${mode=='play'?'pri':''}" data-mode="${mode=='mod'?'play':'mod'}">${mode=='mod'?'Vista jugador':'Vista moderador'}</button>`}
+  const MENU=['v','s','c','a','w','x'];   // todo menos Balota, que queda como acceso directo
+  const dd=`<div class="dd"><button class="${tab!='b'?'act':''}" data-act="menu" aria-haspopup="true" aria-expanded="${menuOpen}">${tab!='b'?esc(TABS[tab]):'Secciones'} ▾</button>${menuOpen?'<div class="pn" role="menu">'+MENU.map(k=>`<button role="menuitem" class="${k==tab?'act':''}" data-tab="${k}">${TABS[k]}</button>`).join('')+'</div>':''}</div>`;
+  $('#nav').innerHTML=(mode=='mod'?`<button class="${tab=='b'?'act':''}" data-tab="b">Balota</button>`+dd:'')+badge()+(mode=='mod'?`<button data-act="snd" title="Activar o desactivar el sonido de aplausos">${SOUND?'🔊':'🔇'} Sonido</button>`:'')+
+  `<button class="${mode=='play'?'pri':''}" data-mode="${mode=='mod'?'play':'mod'}">${mode=='mod'?'Vista jugador':'Vista moderador'}</button>`;
+  if(menuOpen&&mode=='mod'){const b=$('#nav .dd>button'),pn=$('#nav .pn');if(b&&pn){const r=b.getBoundingClientRect();pn.style.top=(r.bottom+6)+'px';pn.style.left=Math.max(8,Math.min(r.left,innerWidth-pn.offsetWidth-8))+'px'}}}
 function render(){if(locked)mode='play';nav();rBar();stopAuto();clearInterval(pt);if(mode=='play'){rPlay();return poll()}({s:rSorteo,b:rBalota,v:rTablero,c:rCards,a:rAssign,w:rWin,x:rSet})[tab]()}
 
 /* ===== VISTA SOLO BALOTA (compartir pantalla): sin panel lateral ni tablero ===== */
@@ -259,7 +285,7 @@ function rBalota(){
   <div id="cnt" class="t" style="font-size:30px;margin:10px 0"></div>
   <div class="row" id="hist"></div>
   <div class="row"><button class="pri big" data-act="draw">Sacar siguiente balota</button><button class="big" data-act="auto" id="autob">Auto (10 s)</button></div>
-  <p style="opacity:.6;font-size:13px">TU hipotek</p></div>`;
+  <p style="opacity:.6;font-size:13px">Vista para compartir pantalla · solo se muestra la balota, el contador y el historial · Haz clic una vez en esta ventana para activar el sonido de los aplausos</p></div>`;
   rDraw()}
 
 /* ===== VISTA TABLERO Y VERIFICADOR (sección independiente, a la derecha de Balota) ===== */
@@ -306,10 +332,88 @@ function newRound(){S.round++;S.drawn=[];save();rSorteo()}
 function rCards(){
   $('#app').innerHTML=`<div class="box"><h2>Cartones</h2><div class="row" style="justify-content:flex-start">
   <label>Cantidad <input id="qty" type="number" min="2" max="200" value="${S.cards.length||50}" style="width:80px"></label>
-  <button class="pri" data-gen="x">Generar lote</button><button data-act="copytable">Copiar tabla (Excel / Sheets)</button></div>
+  <button class="pri" data-gen="x">Generar lote</button><button data-act="copytable">Copiar tabla (Excel / Sheets)</button><button data-act="dlxls">Descargar tabla (.xls)</button></div>
+  <div class="upl"><b>Cargar participantes por cartón</b>
+  <p style="margin:6px 0">Sube un archivo con dos datos por fila: el <b>código</b> del cartón (ej. COM-01, GES-12) y el <b>participante</b>. Formatos: <b>.xls</b> (incluido el exportado como tabla/hoja de cálculo), .xlsx, .csv, .tsv, .txt, .html. Se conservan los cartones y las asignaciones que no vengan en el archivo.</p>
+  <input type="file" id="pfile" accept=".xls,.xlsx,.csv,.tsv,.txt,.html,.htm,.xml,text/csv,text/plain,text/html,application/vnd.ms-excel">
+  ${impHTML()}</div>
   <p>Los primeros cartones son COM- y los restantes GES-. Cada enlace contiene su cartón y se abre en vista jugador.<br>Base de los enlaces: <b>${baseURL()}</b></p>
   <div style="overflow:auto"><table><tr><th>N°</th><th>Código</th><th>Categoría</th><th>Participante</th><th>Enlace</th></tr>
-  ${S.cards.map(c=>`<tr><td>${c.n}</td><td><b>${c.code}</b></td><td><span class="tag ${c.cat}">${c.cat}-</span></td><td>${part(c.code)||'—'}</td><td><button data-cp="${c.code}">Copiar</button> <button data-op="${c.code}">Abrir</button></td></tr>`).join('')}</table></div></div>`}
+  ${S.cards.map(c=>`<tr><td>${c.n}</td><td><b>${c.code}</b></td><td><span class="tag ${c.cat}">${c.cat}-</span></td><td>${esc(part(c.code))||'—'}</td><td><button data-cp="${c.code}">Copiar</button> <button data-op="${c.code}">Abrir</button></td></tr>`).join('')}</table></div></div>`}
+
+/* ===== Importar participantes (.xls HTML/XML, .xlsx/.xls binario vía SheetJS, .csv, .tsv, .txt, .html) ===== */
+const normCode=v=>{const m=String(v==null?'':v).trim().replace(/\s+/g,'').match(/^(COM|GES)[-_]?(\d{1,3})$/i);return m?m[1].toUpperCase()+'-'+String(+m[2]).padStart(2,'0'):''};
+function decodeBuf(buf){const b=new Uint8Array(buf);
+  if(b[0]==0xFF&&b[1]==0xFE)return new TextDecoder('utf-16le').decode(buf);
+  if(b[0]==0xFE&&b[1]==0xFF)return new TextDecoder('utf-16be').decode(buf);
+  let t=new TextDecoder('utf-8').decode(buf);if(t.includes('\uFFFD'))t=new TextDecoder('windows-1252').decode(buf);
+  return t.replace(/^\uFEFF/,'')}
+function parseDelim(t){const first=t.split(/\r?\n/).slice(0,10).join('\n'),cnt=c=>first.split(c).length-1;
+  const d=cnt('\t')>0?'\t':cnt(';')>cnt(',')?';':',';const rows=[];let row=[],f='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch=='"'&&f==='')q=true;
+    else if(ch==d){row.push(f);f=''}
+    else if(ch=='\n'||ch=='\r'){if(ch=='\r'&&t[i+1]=='\n')i++;row.push(f);rows.push(row);row=[];f=''}
+    else f+=ch}
+  if(f!==''||row.length){row.push(f);rows.push(row)}
+  return rows.map(r=>r.map(c=>c.trim()))}
+const parseHTMLTable=t=>[...new DOMParser().parseFromString(t,'text/html').querySelectorAll('tr')].map(tr=>[...tr.querySelectorAll('td,th')].map(c=>c.textContent.replace(/\s+/g,' ').trim()));
+function parseXMLSheet(t){const doc=new DOMParser().parseFromString(t,'text/xml');if(doc.getElementsByTagName('parsererror').length)return null;
+  return[...doc.getElementsByTagNameNS('*','Row')].map(r=>[...r.getElementsByTagNameNS('*','Cell')].map(c=>{const d=c.getElementsByTagNameNS('*','Data')[0];return d?d.textContent.replace(/\s+/g,' ').trim():''}))}
+function parseText(t){if(/<\s*(\w+:)?Workbook[\s>]/i.test(t)){const r=parseXMLSheet(t);if(r)return r}   // SpreadsheetML (.xls XML de Excel) primero: también contiene <Table>
+  if(/<\s*(table|tr)[\s>]/i.test(t))return parseHTMLTable(t);
+  return parseDelim(t)}
+// Excel binario real (.xls BIFF / .xlsx): se lee con SheetJS, cargado solo cuando hace falta (requiere internet)
+const loadXLSX=()=>window.XLSX?Promise.resolve(window.XLSX):new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=()=>window.XLSX?ok(window.XLSX):no();s.onerror=no;document.head.appendChild(s)});
+const cleanName=v=>String(v==null?'':v).replace(/[\u0000-\u001F\u007F<>]/g,' ').replace(/\s+/g,' ').trim().slice(0,60);
+function importRows(rows){
+  const R={newA:0,moved:0,same:0,empty:0,dup:0,people:0,changed:0,notFound:[],invalid:[]};
+  let cc=-1,pc=-1,hdr=-1;
+  for(let i=0;i<Math.min(rows.length,15)&&hdr<0;i++){const r=rows[i]||[];
+    const pi=r.findIndex(x=>/participante|nombre|asignad|jugador|cliente|persona/i.test(x)&&!/enlace|link|url/i.test(x)),ci=r.findIndex(x=>/^\s*c[oó]d(igo|\.)?(\s+del\s+cart[oó]n)?\s*$|^\s*code\s*$/i.test(x));
+    if(pi>=0&&(ci>=0||r.some(x=>/cart[oó]n/i.test(x)))){hdr=i;pc=pi;cc=ci}}
+  const final=new Map();
+  rows.forEach((r,i)=>{r=(r||[]).map(x=>String(x==null?'':x).trim());if(i==hdr||!r.some(Boolean))return;
+    let code=(cc>=0&&normCode(r[cc]))||'',name='';
+    if(!code){const k=r.findIndex(x=>normCode(x));if(k>=0)code=normCode(r[k])}
+    if(!code&&r.length==1){const m=r[0].match(/^\s*((?:COM|GES)[-_\s]?\d{1,3})\s*[:\-–;,]?\s*(.*)$/i);if(m&&normCode(m[1])){code=normCode(m[1]);name=m[2]}}
+    if(!code){if(hdr<0&&i==0&&r.some(x=>/c[oó]digo|participante|nombre|cart[oó]n|code/i.test(x)))return;R.invalid.push(i+1);return}
+    if(!name){if(pc>=0)name=r[pc];
+      else{const k=r.findIndex(x=>x&&!normCode(x)&&!/^(https?:|#|\w+:\/\/)/i.test(x)&&!/^(COM|GES)-?$/i.test(x)&&!/^\d+$/.test(x));name=k>=0?r[k]:''}}
+    name=cleanName(name);
+    if(!name){R.empty++;return}
+    if(name=='__proto__'){R.invalid.push(i+1);return}
+    if(!S.cards.some(c=>c.code==code)){if(!R.notFound.includes(code))R.notFound.push(code);return}
+    if(final.has(code)&&final.get(code)!=name)R.dup++;
+    final.set(code,name)});
+  const own=Object.prototype.hasOwnProperty,names=new Set();
+  final.forEach((name,code)=>{names.add(name);const cur=part(code);
+    if(cur==name){R.same++;return}
+    if(cur){S.assign[cur]=S.assign[cur].filter(k=>k!=code);if(!S.assign[cur].length)delete S.assign[cur];R.moved++}else R.newA++;
+    (own.call(S.assign,name)?S.assign[name]:(S.assign[name]=[])).push(code)});
+  R.people=names.size;R.changed=R.newA+R.moved;return R}
+function finishImport(rows,fname){
+  if(!rows||!rows.length)IMP={err:'El archivo está vacío o no se pudo interpretar.'};
+  else{IMP=importRows(rows.slice(0,5000));IMP.file=fname;save()}
+  if(tab=='c')rCards();toast(IMP.err?'No se pudo importar':'Participantes importados: '+IMP.changed+' cartón(es) asignado(s)')}
+function importFile(el){const f=el.files&&el.files[0];el.value='';if(!f)return;
+  if(!S.cards.length)return toast('Primero genera los cartones');
+  if(f.size>5*1024*1024)return toast('Archivo demasiado grande (máx. 5 MB)');
+  const r=new FileReader();r.onerror=()=>toast('No se pudo leer el archivo');
+  r.onload=()=>{const buf=r.result,b=new Uint8Array(buf.slice(0,4));
+    const bin=(b[0]==0xD0&&b[1]==0xCF&&b[2]==0x11&&b[3]==0xE0)||(b[0]==0x50&&b[1]==0x4B&&b[2]==3&&b[3]==4);
+    if(bin){toast('Leyendo hoja de cálculo…');
+      loadXLSX().then(X=>{const wb=X.read(buf,{type:'array'});finishImport(X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:false,defval:''}).map(r=>r.map(c=>String(c).trim())),f.name)})
+        .catch(()=>{IMP={err:'No se pudo leer este Excel binario (necesita internet para abrirlo). Ábrelo en Excel y guárdalo como CSV, como "Texto (delimitado por tabulaciones)" o como "Página web", y vuelve a cargarlo.'};if(tab=='c')rCards()});return}
+    try{finishImport(parseText(decodeBuf(buf)),f.name)}catch(e){IMP={err:'No se pudo interpretar el archivo.'};if(tab=='c')rCards()}};
+  r.readAsArrayBuffer(f)}
+const impHTML=()=>{if(!IMP)return'';if(IMP.err)return `<p class="bad">${esc(IMP.err)}</p>`;const i=IMP,pl=(n,a,b)=>n+' '+(n==1?a:b);
+  let h=`<div style="border:1px solid #333;border-radius:10px;padding:10px;margin-top:10px"><p class="good" style="margin:0 0 6px">✔ ${pl(i.changed,'cartón asignado','cartones asignados')} a ${pl(i.people,'participante','participantes')}${i.file?' · '+esc(i.file):''}</p>
+  <p style="margin:0;font-size:14px">Nuevos: ${i.newA} · Reasignados: ${i.moved} · Sin cambios: ${i.same}${i.empty?' · Filas sin participante (omitidas): '+i.empty:''}${i.dup?' · Códigos repetidos con distinto nombre (se usó el último): '+i.dup:''}</p>`;
+  if(i.notFound.length)h+=`<p class="bad" style="margin:6px 0 0;font-size:14px">Códigos no encontrados (${i.notFound.length}): ${esc(i.notFound.slice(0,15).join(', '))}${i.notFound.length>15?'…':''}</p>`;
+  if(i.invalid.length)h+=`<p class="bad" style="margin:6px 0 0;font-size:14px">Líneas inválidas (${i.invalid.length}): ${esc(i.invalid.slice(0,12).map(x=>'fila '+x).join(', '))}${i.invalid.length>12?'…':''}</p>`;
+  return h+'</div>'};
 const tsv=()=>['N° Cartón\tCódigo\tCategoría\tEnlace directo\tParticipante asignado'].concat(S.cards.map(c=>[c.n,c.code,c.cat+'-',link(c),part(c.code)].join('\t'))).join('\n');
 
 /* ===== MODERADOR · Asignación por participante ===== */
@@ -320,12 +424,12 @@ function rAssign(){
   <label>Participante <input id="an" style="width:100%"></label>
   <label>Códigos (separados por coma, ej: COM-03, GES-11)<textarea id="ac" rows="3" style="width:100%"></textarea></label>
   <button class="pri" data-act="saveassign">Guardar paquete</button></div>
-  <div class="box"><h2>Paquetes</h2>${Object.keys(S.assign).map(n=>`<div style="border-bottom:1px solid #333;padding:8px 0"><b>${n}</b> · ${S.assign[n].join(', ')}<div class="row" style="justify-content:flex-start"><button data-pm="${n}">Copiar mensaje con enlaces</button><button data-pv="${n}">Ver cartones</button><button data-pd="${n}">Quitar</button></div></div>`).join('')||'<p>Aún no hay paquetes asignados.</p>'}</div></div>`}
+  <div class="box"><h2>Paquetes</h2>${Object.keys(S.assign).map(n=>`<div style="border-bottom:1px solid #333;padding:8px 0"><b>${esc(n)}</b> · ${S.assign[n].join(', ')}<div class="row" style="justify-content:flex-start"><button data-pm="${esc(n)}">Copiar mensaje con enlaces</button><button data-pv="${esc(n)}">Ver cartones</button><button data-pd="${esc(n)}">Quitar</button></div></div>`).join('')||'<p>Aún no hay paquetes asignados.</p>'}</div></div>`}
 
 /* ===== MODERADOR · Ganadores y bloqueados ===== */
 function rWin(){
   $('#app').innerHTML=`<div class="box"><h2>Ganadores</h2><div style="overflow:auto"><table><tr><th>Ronda</th><th>Patrón</th><th>Código</th><th>Participante</th><th>Estado</th></tr>
-  ${S.winners.map((w,i)=>`<tr><td>${w.round}</td><td>${PN[w.pat]}</td><td><b>${w.code}</b></td><td>${part(w.code)||'—'}</td><td>${S.blocked[w.code]?'<span class="bad">BLOQUEADO</span>':'Libre'} <button data-ub="${w.code}">${S.blocked[w.code]?'Desbloquear':'Bloquear'}</button> <button data-dw="${i}">Quitar</button></td></tr>`).join('')||'<tr><td colspan="5">Sin ganadores todavía.</td></tr>'}</table></div></div>`}
+  ${S.winners.map((w,i)=>`<tr><td>${w.round}</td><td>${PN[w.pat]}</td><td><b>${w.code}</b></td><td>${esc(part(w.code))||'—'}</td><td>${S.blocked[w.code]?'<span class="bad">BLOQUEADO</span>':'Libre'} <button data-ub="${w.code}">${S.blocked[w.code]?'Desbloquear':'Bloquear'}</button> <button data-dw="${i}">Quitar</button></td></tr>`).join('')||'<tr><td colspan="5">Sin ganadores todavía.</td></tr>'}</table></div></div>`}
 
 /* ===== MODERADOR · Ajustes ===== */
 function rSet(){
@@ -365,10 +469,11 @@ function rPlay(){
   <p style="text-align:center;margin:6px 0 0;font-size:14px;opacity:.8">${lk?'✔ Bingo cantado: esperando la validación del moderador':'Toca cada número en tu cartón cuando salga la balota'}</p>`:''}</div>`}
 
 /* ===== Eventos ===== */
-document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.card');if(!t)return;const d=t.dataset;
+document.addEventListener('click',e=>{if(menuOpen&&!(e.target.closest&&e.target.closest('.dd'))){menuOpen=false;nav()}   // clic fuera: cierra el menú
+  const t=e.target.closest('button,.cell,.card');if(!t)return;const d=t.dataset;
   if(locked&&!(d.pc!==undefined||(t.classList.contains('cell')&&mode=='play')||d.act=='bingo'||d.act=='closebm'))return;   // jugador: solo marcar, cambiar de cartón propio y cantar Bingo
-  if(d.tab){tab=d.tab;return render()}
-  if(d.mode){mode=d.mode;return render()}
+  if(d.tab){tab=d.tab;menuOpen=false;return render()}
+  if(d.mode){mode=d.mode;menuOpen=false;return render()}
   if(d.p){S.pat=d.p;save();return rDraw()}
   if(d.gen){if(d.gen=='x'){const n=+$('#qty').value;if(S.cards.length&&!confirm('Esto reemplaza los cartones, asignaciones y ganadores. ¿Continuar?'))return;gen(n)}else gen(+d.gen);return render()}
   if(d.win){const c=find(d.win);if(S.blocked[c.code]&&!confirm('Este código ya está BLOQUEADO. ¿Registrar de todas formas?'))return;
@@ -385,12 +490,16 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.ca
   if(d.hc)return hideCalls([d.hc]);
   if(t.classList.contains('cell')&&mode=='play'){const k=+d.i,a=new Set(MK[pcode]||[]);a.has(k)?a.delete(k):a.add(k);MK[pcode]=[...a];save();return rPlay()}
   switch(d.act){
+   case'menu':menuOpen=!menuOpen;nav();break;
    case'draw':draw();break;
    case'auto':if(auto)stopAuto();else{S.iv=10;save();auto=setInterval(draw,10000);$('#autob').textContent='Pausar'}break;
    case'newround':if(confirm('¿Iniciar nueva ronda? Se conservan ganadores y códigos bloqueados.'))newRound();break;
    case'resetround':if(confirm('¿Borrar las balotas cantadas de esta ronda?')){S.drawn=[];save();rDraw()}break;
    case'resetall':if(confirm('¿Reiniciar TODO el evento (cartones, asignaciones, ganadores)?')){const l=S.logo,b=S.base,f=S.fb;S=def();S.logo=l;S.base=b;S.fb=f;MK={};save();render()}break;
    case'copytable':copy(tsv());break;
+   case'dlxls':{const e2=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+     const html='<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table border="1"><tr><th>N° Cartón</th><th>Código</th><th>Categoría</th><th>Enlace directo</th><th>Participante asignado</th></tr>'+S.cards.map(c=>'<tr>'+[c.n,c.code,c.cat+'-',link(c),part(c.code)].map(v=>'<td>'+e2(v)+'</td>').join('')+'</tr>').join('')+'</table></body></html>';
+     const u=URL.createObjectURL(new Blob(['\ufeff'+html],{type:'application/vnd.ms-excel'})),a=document.createElement('a');a.href=u;a.download='cartones-bingo.xls';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);break}
    case'saveassign':{const n=$('#an').value.trim(),cs=$('#ac').value.split(/[,\s;]+/).map(find).filter(Boolean);
      if(!n||!cs.length)return toast('Escribe el nombre y al menos un código válido');
      S.assign[n]=cs.map(c=>c.code);save();rAssign();break}
@@ -405,14 +514,16 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,.cell,.ca
    case'tplay':{const c=find($('#vin').value)||S.cards[0];window.open(link(c),'_blank');break}
    case'bingo':callBingo();break;
    case'closebm':{const m=$('#bm');if(m)m.style.display='none';break}
-   case'snd':if(audioCtx()){applause(2.2);toast('🔊 Sonido activado')}else toast('Este navegador no permite audio');break;
+   case'snd':SOUND=!SOUND;try{localStorage.setItem('tuh_snd_v1',SOUND?'1':'0')}catch(x){}nav();
+     if(SOUND){audioCtx();_lastClap=0;aplausos();setTimeout(stopCheer,2500);toast('🔊 Sonido activado')}else{stopCheer();toast('🔇 Sonido desactivado')}break;
    case'clearbn':hideCalls(CALLS.map(c=>c.id));break;
   }});
 document.addEventListener('input',e=>{const t=e.target;
   if(t.id=='vin')ver();
   if(t.id=='base'){S.base=t.value.trim();save()}
   if(t.dataset.goal){S.goals[t.dataset.goal]=Math.max(0,+t.value||0);save()}});
-document.addEventListener('change',e=>{if(e.target.id=='lg'){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S.logo=r.result;save();nav();toast('Logo actualizado')};r.readAsDataURL(f)}});
+document.addEventListener('change',e=>{if(e.target.id=='pfile'&&!locked)return importFile(e.target);if(e.target.id=='lg'){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{S.logo=r.result;save();nav();toast('Logo actualizado')};r.readAsDataURL(f)}});
+addEventListener('keydown',e=>{if(e.key=='Escape'&&menuOpen){menuOpen=false;nav()}});
 window.addEventListener('hashchange',()=>{if(locked){if(/^#(card|pack)=/.test(location.hash)&&addFromHash(location.hash))render();return}
   if(/^#balota\b/.test(location.hash)){mode='mod';tab='b';render();return}if(addFromHash(location.hash)){locked=true;mode='play';render()}});
 
